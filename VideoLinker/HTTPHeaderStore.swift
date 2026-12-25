@@ -41,7 +41,9 @@ final class HTTPHeaderStore: ObservableObject {
     private static let userAgentKey = "http.header.userAgent"
 
     /// 内置 UA：iPhone Safari 的常见值，绝大多数站点不会拦
-    static var fallbackUserAgent: String { HLSDownloader.userAgent }
+    static var fallbackUserAgent: String { defaultUserAgent }
+
+    static let defaultUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
     @Published var rules: [HeaderRule]
 

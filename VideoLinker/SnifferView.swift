@@ -159,7 +159,7 @@ struct SniffGroup: Identifiable {
 // MARK: - 面板
 
 private enum BrowserSheet: String, Identifiable {
-    case tabs, menu, sniff, history, bookmarks, downloads, settings, scripts, scriptMenu
+    case tabs, menu, sniff, history, bookmarks, settings, scripts, scriptMenu
 
     var id: String { rawValue }
 }
@@ -213,11 +213,6 @@ struct BrowserView: View {
     @State private var toast: String?
     @State private var booted = false
 
-    @State private var request: PlayRequest?
-    @State private var playlists: [Playlist] = []
-    @State private var pendingVideo: SniffedVideo?
-    @State private var showPicker = false
-    @State private var showNoPlaylist = false
 
     private var tab: BrowserTab? { store.current }
     private var isDark: Bool { scheme == .dark }
@@ -314,15 +309,9 @@ struct BrowserView: View {
         .onReceive(NotificationCenter.default.publisher(for: .browserAppearanceChanged)) { _ in
             syncStore()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .memoSavedFromWeb)) { _ in
-            showToast("已存进备忘录")
-        }
         .onReceive(NotificationCenter.default.publisher(for: .openInBrowser)) { note in
             guard let url = note.object as? String, !url.isEmpty else { return }
             openInBrowser(url)
-        }
-        .fullScreenCover(item: $request) { req in
-            PlayerScreen(request: req)
         }
         .sheet(isPresented: sheetPresented, onDismiss: handleDismiss) {
             // 用 renderedSheet ?? sheet 兜底：切面板时 onDismiss 偶尔晚于新面板设置，
@@ -345,25 +334,6 @@ struct BrowserView: View {
         }
         .sheet(isPresented: $showShare) {
             ActivityView(items: shareItems)
-        }
-        .confirmationDialog("加入哪个列表", isPresented: $showPicker, titleVisibility: .visible) {
-            ForEach(playlists) { playlist in
-                Button(playlist.name) {
-                    if let video = pendingVideo {
-                        PlaylistStore.add(
-                            PlaylistItem(url: video.url, title: video.displayName),
-                            to: playlist.id
-                        )
-                    }
-                    pendingVideo = nil
-                }
-            }
-            Button("取消", role: .cancel) { pendingVideo = nil }
-        }
-        .alert("还没有播放列表", isPresented: $showNoPlaylist) {
-            Button("知道了", role: .cancel) {}
-        } message: {
-            Text("先去「列表」标签页新建一个播放列表。")
         }
     }
 
@@ -693,11 +663,7 @@ struct BrowserView: View {
             )
         case .sniff:
             if let tab = tab {
-                SniffResultsPanel(
-                    tab: tab,
-                    onPlay: { play($0) },
-                    onAddToPlaylist: { addToPlaylist($0) }
-                )
+                SniffResultsPanel(tab: tab)
             } else {
                 EmptyView()
             }
@@ -705,8 +671,6 @@ struct BrowserView: View {
             BrowserHistoryView { url in openFromPanel(url) }
         case .bookmarks:
             BookmarksView { url in openFromPanel(url) }
-        case .downloads:
-            DownloadsView { url in playFile(url) }
         case .settings:
             BrowserSettingsView(library: library)
         case .scripts:
@@ -871,9 +835,6 @@ struct BrowserView: View {
             sheet = nil
             toggleBookmark(tab)
 
-        case .memo:
-            sheet = nil
-            savePageToMemo(tab)
 
         case .reload:
             sheet = nil
@@ -905,8 +866,6 @@ struct BrowserView: View {
         case .history:
             openPanel(.history)
 
-        case .downloads:
-            openPanel(.downloads)
 
         case .bookmarks:
             openPanel(.bookmarks)
@@ -959,27 +918,6 @@ struct BrowserView: View {
         }
     }
 
-    /// 菜单里的兜底入口：优先存选中的文字，没选就存本页标题和地址
-    private func savePageToMemo(_ tab: BrowserTab) {
-        guard !tab.urlString.isEmpty else {
-            showToast("先打开一个网页")
-            return
-        }
-        tab.webView.evaluateJavaScript("window.getSelection ? window.getSelection().toString() : ''") { result, _ in
-            let selection = (result as? String) ?? ""
-            DispatchQueue.main.async {
-                let memo = MemoStore.shared.addFromWeb(selection: selection,
-                                                       pageTitle: tab.title,
-                                                       pageURL: tab.urlString)
-                if memo == nil {
-                    showToast("没有可保存的内容")
-                } else {
-                    showToast(selection.isEmpty ? "已把本页存进备忘" : "已存进备忘录")
-                }
-            }
-        }
-    }
-
     private func runReader(_ tab: BrowserTab) {
         tab.webView.evaluateJavaScript(BrowserInject.readerRun) { result, _ in
             let ok = (result as? Bool) ?? false
@@ -1014,46 +952,6 @@ struct BrowserView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
             address = url
             store.load(url)
-        }
-    }
-
-    private func playFile(_ url: URL) {
-        sheet = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
-            request = PlayRequest(url: url)
-        }
-    }
-
-    private func play(_ video: SniffedVideo) {
-        guard let url = URL(string: video.url) else { return }
-        let page = tab?.urlString
-        let browser = tab
-        sheet = nil
-        Task { @MainActor in
-            // 带上页面的 Referer 与登录态：不少站的源离开页面就会给错片
-            let cookie = await browser?.cookieHeader(for: url)
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            if page == nil, cookie == nil {
-                request = PlayRequest(url: url)
-            } else {
-                request = PlayRequest(
-                    items: [PlaybackItem(url: video.url,
-                                         title: video.displayName,
-                                         referer: page,
-                                         cookie: cookie)],
-                    startIndex: 0
-                )
-            }
-        }
-    }
-
-    private func addToPlaylist(_ video: SniffedVideo) {
-        playlists = PlaylistStore.visible()
-        pendingVideo = video
-        if playlists.isEmpty {
-            showNoPlaylist = true
-        } else {
-            showPicker = true
         }
     }
 

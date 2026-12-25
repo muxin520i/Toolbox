@@ -133,14 +133,12 @@ enum BrowserMenuAction {
     case bookmarks
     case readingList
     case history
-    case downloads
     case scripts
     case scriptMenu
     case sniff
     case find
     case settings
     case bookmark
-    case memo
     case reload
     case share
     case copyURL
@@ -171,7 +169,6 @@ struct BrowserMenuSheet: View {
                     group {
                         row("书签", "book", detail: "\(BookmarkLibrary.shared.items.count)") { onAction(.bookmarks) }
                         row("历史记录", "clock", detail: "\(BrowserHistory.shared.items.count)") { onAction(.history) }
-                        row("下载", "arrow.down.circle", detail: "\(DownloadManager.shared.items.count)") { onAction(.downloads) }
                     }
 
                     group {
@@ -201,7 +198,6 @@ struct BrowserMenuSheet: View {
                     group {
                         row(isBookmarked ? "取消收藏" : "收藏本页",
                             isBookmarked ? "heart.fill" : "heart") { onAction(.bookmark) }
-                        row("存到备忘录", "note.text") { onAction(.memo) }
                         row("分享", "square.and.arrow.up") { onAction(.share) }
                         row("复制链接", "link") { onAction(.copyURL) }
                         row("添加到主页", "plus.app") { onAction(.addShortcut) }
@@ -630,8 +626,6 @@ struct FloatingSniffButton: View {
 
 struct SniffResultsPanel: View {
     @ObservedObject var tab: BrowserTab
-    var onPlay: (SniffedVideo) -> Void
-    var onAddToPlaylist: (SniffedVideo) -> Void
 
     @Environment(\.dismiss) private var dismiss
     /// 时长 / 分辨率的探测结果，按地址缓存，翻列表不会重复问
@@ -643,17 +637,12 @@ struct SniffResultsPanel: View {
     @State private var selected: Set<String> = []
     /// 视频还是图片；页面只有图片时自动切到图片
     @State private var mode: Mode = .video
-    /// 下载前的清晰度选择
-    @State private var qualityChoice: DownloadManager.QualityChoice?
-    @State private var showQuality = false
-    /// 合并后的多清晰度组，点「N 档」时选
+    /// 合并后的多清晰度组，点「N 档」时选一条复制
     @State private var groupChoice: SniffGroup?
     @State private var showGroupChoice = false
     /// 图片全屏预览
     @State private var previewIndex = 0
     @State private var showPreview = false
-    /// 直接投给电视的远程地址
-    @State private var castTarget: CastTarget?
     /// 页面请求诊断：抓不到东西时看这一页到底发了哪些请求
     @State private var showRequests = false
     @State private var requests: [String] = []
@@ -669,12 +658,6 @@ struct SniffResultsPanel: View {
         case duration = "时长"
         case size = "体积"
         case name = "名称"
-    }
-
-    private struct CastTarget: Identifiable {
-        let id = UUID()
-        let url: String
-        let title: String
     }
 
     private let filters = ["全部", "HLS", "MP4", "其他"]
@@ -838,28 +821,18 @@ struct SniffResultsPanel: View {
         .fullScreenCover(isPresented: $showPreview) {
             ImagePreviewView(images: tab.images, startIndex: previewIndex)
         }
-        .sheet(item: $castTarget) { target in
-            DLNASheet(sourceURL: target.url, title: target.title, isLocal: false)
-        }
         .presentationDetents([.medium, .large])
-        .confirmationDialog("选择清晰度", isPresented: $showQuality, titleVisibility: .visible) {
-            if let choice = qualityChoice {
-                ForEach(choice.variants) { variant in
-                    Button("\(variant.shortTitle) · \(variant.detail)") {
-                        _ = DownloadManager.shared.start(choice, variant: variant)
-                    }
-                }
-            }
-            Button("取消", role: .cancel) { }
-        } message: {
-            Text("下载的是 \(qualityChoice?.title ?? "这个视频")，挑一档占地方合适的")
-        }
-        .confirmationDialog("选择清晰度", isPresented: $showGroupChoice, titleVisibility: .visible) {
+        .confirmationDialog("复制哪一档的地址", isPresented: $showGroupChoice, titleVisibility: .visible) {
             if let group = groupChoice {
                 ForEach(group.sorted) { video in
                     Button(qualityLabel(video)) {
-                        download(video)
+                        UIPasteboard.general.string = video.url
+                        showHint("已复制：\(video.displayName)")
                     }
+                }
+                Button("复制全部 \(group.videos.count) 条") {
+                    UIPasteboard.general.string = group.videos.map(\.url).joined(separator: "\n")
+                    showHint("已复制 \(group.videos.count) 条链接")
                 }
             }
             Button("取消", role: .cancel) { }
@@ -923,13 +896,6 @@ struct SniffResultsPanel: View {
                                         Label("复制", systemImage: "doc.on.doc")
                                     }
                                     .tint(.gray)
-
-                                    Button {
-                                        onAddToPlaylist(video)
-                                    } label: {
-                                        Label("加入列表", systemImage: "text.badge.plus")
-                                    }
-                                    .tint(.blue)
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     Button(role: .destructive) {
@@ -951,13 +917,6 @@ struct SniffResultsPanel: View {
                                         Label(group.isMerged ? "复制全部" : "复制", systemImage: "doc.on.doc")
                                     }
                                     .tint(.gray)
-
-                                    Button {
-                                        onAddToPlaylist(group.best)
-                                    } label: {
-                                        Label("加入列表", systemImage: "text.badge.plus")
-                                    }
-                                    .tint(.blue)
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     Button(role: .destructive) {
@@ -1087,12 +1046,13 @@ struct SniffResultsPanel: View {
         requests = await tab.pageRequests()
         loadingRequests = false
     }
+
     private var headerText: String {
         if selecting { return "已选 \(selected.count) 个" }
         if groups.count < filtered.count {
-            return "共 \(filtered.count) 个，合并为 \(groups.count) 组，点一下播放"
+            return "共 \(filtered.count) 个，合并为 \(groups.count) 组，点一下复制地址"
         }
-        return "共 \(filtered.count) 个，点一下播放，右边可下载"
+        return "共 \(filtered.count) 个，点一下复制地址，左滑也能复制"
     }
 
     // MARK: 图片
@@ -1343,8 +1303,6 @@ struct SniffResultsPanel: View {
 
     private var batchBar: some View {
         HStack(spacing: 10) {
-            batchButton("下载", symbol: "arrow.down.circle.fill") { batchDownload() }
-            batchButton("加入列表", symbol: "text.badge.plus") { batchAdd() }
             batchButton("复制", symbol: "doc.on.doc") { batchCopy() }
         }
         .padding(.horizontal, 16)
@@ -1376,95 +1334,14 @@ struct SniffResultsPanel: View {
         .disabled(selected.isEmpty)
     }
 
-    private func selectedVideos() -> [SniffedVideo] {
-        tab.found.filter { selected.contains($0.url) }
-    }
-
-    private func batchDownload() {
-        let list = selectedVideos()
-        guard !list.isEmpty else { return }
-
-        var started = 0
-        for video in list.prefix(20) {
-            if case .started = DownloadManager.shared.start(
-                from: video.url,
-                title: video.displayName,
-                alternates: alternates(for: video)
-            ) {
-                started += 1
-            }
-        }
-
-        selecting = false
-        selected.removeAll()
-        showHint(started > 0
-                 ? "已加入 \(started) 个下载任务，进度在首页「下载管理」里看"
-                 : "这些地址都没能开始下载，可能已经过期")
-    }
-
-    private func batchAdd() {
-        let list = selectedVideos()
-        guard !list.isEmpty else { return }
-
-        let target = PlaylistStore.downloadListID()
-        for video in list {
-            _ = PlaylistStore.add(
-                PlaylistItem(url: video.url, title: video.displayName),
-                to: target
-            )
-        }
-
-        selecting = false
-        selected.removeAll()
-        showHint("已把 \(list.count) 条加入「下载」列表")
-    }
-
     private func batchCopy() {
-        let list = selectedVideos()
+        let list = tab.found.filter { selected.contains($0.url) }
         guard !list.isEmpty else { return }
 
         UIPasteboard.general.string = list.map { $0.url }.joined(separator: "\n")
         selecting = false
         selected.removeAll()
         showHint("已复制 \(list.count) 条链接")
-    }
-
-    // MARK: 下载
-
-    /// 和播放页共用同一个 DownloadManager：进度、记录、完成后自动进「下载」列表都是同一份
-    private func download(_ video: SniffedVideo) {
-        // m3u8 有多档清晰度时先让用户挑，普通直链直接开下
-        if HLSDownloader.looksLikeHLS(video.url) {
-            showHint("正在检查清晰度…")
-            DownloadManager.shared.requestDownload(
-                from: video.url,
-                title: video.displayName,
-                alternates: alternates(for: video)
-            ) { choice in
-                qualityChoice = choice
-                showQuality = true
-            }
-            return
-        }
-
-        switch DownloadManager.shared.start(
-            from: video.url,
-            title: video.displayName,
-            alternates: alternates(for: video)
-        ) {
-        case .started(let item):
-            showHint("已开始下载：\(item.fileName)")
-        case .failed(let reason):
-            showHint(reason)
-        }
-    }
-
-    /// 同一页面里标题相同的候选通常是同一部片的不同清晰度，失败时可以互相顶替
-    private func alternates(for video: SniffedVideo) -> [String] {
-        guard !video.displayName.isEmpty else { return [] }
-        return tab.found
-            .filter { $0.url != video.url && $0.displayName == video.displayName }
-            .map { $0.url }
     }
 
     private func showHint(_ text: String) {
@@ -1522,36 +1399,24 @@ struct SniffResultsPanel: View {
             .buttonStyle(.plain)
 
             Button {
-                download(group.best)
+                UIPasteboard.general.string = group.videos.map(\.url).joined(separator: "\n")
+                showHint(group.isMerged ? "已复制 \(group.videos.count) 条链接" : "链接已复制")
             } label: {
-                Image(systemName: "arrow.down.circle")
-                    .font(.system(size: 19, weight: .regular))
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 16, weight: .regular))
                     .foregroundStyle(Color(red: 1.0, green: 0.5, blue: 0.4))
-                    .frame(width: 30, height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                onPlay(group.best)
-            } label: {
-                Image(systemName: "play.circle.fill")
-                    .font(.system(size: 20))
-                    .foregroundStyle(Color(red: 1.0, green: 0.5, blue: 0.4))
-                    .frame(width: 30, height: 34)
+                    .frame(width: 34, height: 34)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
         .padding(.vertical, 3)
         .contentShape(Rectangle())
-        .onTapGesture { onPlay(group.best) }
+        .onTapGesture {
+            UIPasteboard.general.string = group.videos.map(\.url).joined(separator: "\n")
+            showHint(group.isMerged ? "已复制 \(group.videos.count) 条链接" : "链接已复制")
+        }
         .contextMenu {
-            Button {
-                castTarget = CastTarget(url: group.best.url, title: group.best.displayName)
-            } label: {
-                Label("投屏到电视", systemImage: "tv")
-            }
             Button {
                 UIPasteboard.general.string = group.videos.map(\.url).joined(separator: "\n")
                 showHint(group.isMerged ? "已复制 \(group.videos.count) 条链接" : "链接已复制")
@@ -1619,21 +1484,11 @@ struct SniffResultsPanel: View {
 
             if !selecting {
                 Button {
-                    download(video)
+                    UIPasteboard.general.string = video.url
+                    showHint("链接已复制")
                 } label: {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 19, weight: .regular))
-                        .foregroundStyle(Color(red: 1.0, green: 0.5, blue: 0.4))
-                        .frame(width: 34, height: 34)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    onPlay(video)
-                } label: {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 20))
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 16, weight: .regular))
                         .foregroundStyle(Color(red: 1.0, green: 0.5, blue: 0.4))
                         .frame(width: 34, height: 34)
                         .contentShape(Rectangle())
@@ -1651,15 +1506,11 @@ struct SniffResultsPanel: View {
                     selected.insert(video.url)
                 }
             } else {
-                onPlay(video)
+                UIPasteboard.general.string = video.url
+                showHint("链接已复制")
             }
         }
         .contextMenu {
-            Button {
-                castTarget = CastTarget(url: video.url, title: video.displayName)
-            } label: {
-                Label("投屏到电视", systemImage: "tv")
-            }
             Button {
                 UIPasteboard.general.string = video.url
                 showHint("链接已复制")

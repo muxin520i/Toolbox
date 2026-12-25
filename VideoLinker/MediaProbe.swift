@@ -70,7 +70,7 @@ enum MediaProbe {
         for (key, value) in HTTPHeaderStore.headers(for: url) {
             request.setValue(value, forHTTPHeaderField: key)
         }
-        request.setValue(HLSDownloader.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(HTTPHeaderStore.defaultUserAgent, forHTTPHeaderField: "User-Agent")
 
         guard let (_, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse,
@@ -210,7 +210,7 @@ enum MediaProbe {
     private static func fetchText(_ url: URL) async -> String? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 6
-        request.setValue(HLSDownloader.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(HTTPHeaderStore.defaultUserAgent, forHTTPHeaderField: "User-Agent")
         if let scheme = url.scheme, let host = url.host {
             request.setValue("\(scheme)://\(host)/", forHTTPHeaderField: "Referer")
         }

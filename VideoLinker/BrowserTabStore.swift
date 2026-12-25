@@ -342,7 +342,6 @@ final class BrowserStore: ObservableObject {
         controller.add(coordinator, name: "imageSniffer")
         controller.add(coordinator, name: "vlGM")
         controller.add(coordinator, name: "vlScript")
-        controller.add(coordinator, name: "memoPick")
         BrowserInject.install(into: controller, adBlock: options.adBlock, userscripts: options.userscripts)
 
         tabs.append(tab)
@@ -364,7 +363,6 @@ final class BrowserStore: ObservableObject {
         controller.removeScriptMessageHandler(forName: "imageSniffer")
         controller.removeScriptMessageHandler(forName: "vlGM")
         controller.removeScriptMessageHandler(forName: "vlScript")
-        controller.removeScriptMessageHandler(forName: "memoPick")
         controller.removeAllUserScripts()
 
         tab.webView.removeFromSuperview()
@@ -504,19 +502,6 @@ final class TabCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
         if message.name == "vlScript" {
             guard let url = message.body as? String else { return }
             installScript(from: url, in: message.webView)
-            return
-        }
-        if message.name == "memoPick" {
-            guard let body = message.body as? [String: Any],
-                  let text = body["text"] as? String else { return }
-            let url = (body["url"] as? String) ?? ""
-            let title = (body["title"] as? String) ?? ""
-            DispatchQueue.main.async {
-                guard let memo = MemoStore.shared.addFromWeb(selection: text,
-                                                             pageTitle: title,
-                                                             pageURL: url) else { return }
-                NotificationCenter.default.post(name: .memoSavedFromWeb, object: memo)
-            }
             return
         }
         if message.name == "imageSniffer" {
@@ -680,8 +665,9 @@ final class TabCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
         if navigationAction.targetFrame?.isMainFrame ?? false {
             applySiteAppearance(webView, host: url.host)
         }
+        // 没有下载管理了，页面自己触发的下载直接取消，避免跳到一个空白下载页
         if navigationAction.shouldPerformDownload {
-            decisionHandler(.download)
+            decisionHandler(.cancel)
             return
         }
         // 镜像站有些安装按钮是整页跳转，这里再兜一层：.user.js 一律收进脚本库
@@ -691,34 +677,6 @@ final class TabCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             return
         }
         decisionHandler(.allow)
-    }
-
-    func webView(_ webView: WKWebView,
-                 decidePolicyFor navigationResponse: WKNavigationResponse,
-                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        if !navigationResponse.canShowMIMEType {
-            decisionHandler(.download)
-        } else {
-            decisionHandler(.allow)
-        }
-    }
-
-    func webView(_ webView: WKWebView,
-                 navigationAction: WKNavigationAction,
-                 didBecome download: WKDownload) {
-        DownloadManager.shared.adopt(
-            download,
-            source: navigationAction.request.url?.absoluteString ?? ""
-        )
-    }
-
-    func webView(_ webView: WKWebView,
-                 navigationResponse: WKNavigationResponse,
-                 didBecome download: WKDownload) {
-        DownloadManager.shared.adopt(
-            download,
-            source: navigationResponse.response.url?.absoluteString ?? ""
-        )
     }
 
     // MARK: 新窗口
@@ -842,7 +800,7 @@ enum SniffURLValidator {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 6
-        request.setValue(HLSDownloader.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(HTTPHeaderStore.defaultUserAgent, forHTTPHeaderField: "User-Agent")
         if let referer, !referer.isEmpty, URL(string: referer)?.host != nil {
             request.setValue(referer, forHTTPHeaderField: "Referer")
         }

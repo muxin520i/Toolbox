@@ -51,37 +51,6 @@ jobs:
           echo "$PROFILE_BASE64" | base64 --decode \
             > ~/Library/MobileDevice/Provisioning\ Profiles/profile.mobileprovision
 
-      # AMSMB2 3.2.3 附带的 libsmb2 在 iOS SDK 下 HAVE_TIME_H 宏没生效，
-      # 给 smb2.h 补一行 include（同 unsigned 流程）。
-      - name: Patch libsmb2 for iOS
-        run: |
-          set -euo pipefail
-          xcodebuild -project VideoLinker.xcodeproj \
-            -scheme VideoLinker \
-            -derivedDataPath build \
-            -resolvePackageDependencies >/dev/null 2>&1 || true
-          PKG="$GITHUB_WORKSPACE/build/SourcePackages/checkouts/AMSMB2"
-          HDR="$PKG/Dependencies/libsmb2/include/smb2/smb2.h"
-          if [ ! -f "$HDR" ]; then
-            (cd "$PKG" && git submodule update --init --recursive)
-          fi
-          test -f "$HDR"
-          chmod u+w "$HDR"
-          python3 - "$HDR" <<'PY'
-          import sys
-          p = sys.argv[1]
-          s = open(p).read()
-          if "#include <time.h>" not in s:
-              idx = s.find("#include")
-              if idx >= 0:
-                  s = s[:idx] + "#include <time.h>\n#include <sys/types.h>\n" + s[idx:]
-              else:
-                  s = "#include <time.h>\n#include <sys/types.h>\n" + s
-              open(p, "w").write(s)
-          print("patched:", "#include <time.h>" in open(p).read())
-          PY
-          grep -n 'include <time.h>' "$HDR"
-
       - name: Archive
         env:
           TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
@@ -96,7 +65,6 @@ jobs:
             -sdk iphoneos \
             -archivePath build/VideoLinker.xcarchive \
             -derivedDataPath build \
-            OTHER_CFLAGS="\$(inherited) -DHAVE_TIME_H=1 -DHAVE_STDINT_H=1 -DHAVE_SYS_TYPES_H=1" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
             CODE_SIGN_STYLE=Manual \

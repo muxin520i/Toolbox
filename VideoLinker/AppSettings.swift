@@ -323,3 +323,31 @@ enum Fmt {
         return ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
     }
 }
+
+// MARK: - 手感
+
+enum Haptics {
+    static var enabled: Bool {
+        UserDefaults.standard.object(forKey: SettingsKey.haptics) as? Bool ?? true
+    }
+
+    static func light() {
+        guard enabled else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    static func medium() {
+        guard enabled else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    static func soft() {
+        guard enabled else { return }
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+    }
+
+    static func success() {
+        guard enabled else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+}
