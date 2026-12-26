@@ -1,20 +1,18 @@
 # 工具箱
 
-一个 iOS 原生浏览器。内置 WebKit 内核，带标签页、书签、历史、主页快捷方式、油猴脚本和资源嗅探。
+一个 iOS 原生浏览器，基于开源项目 **[crabrowser/cra](https://github.com/crabrowser/cra)**（MIT，1.8k+ stars）的 iPhone 版移植：Arc Search 风格，空格（Spaces）、固定标签页、搜索即浏览、页面摘要和内容拦截。
 
-- 原生 SwiftUI，iOS 16 起
-- 数据全部存在本机，不上传任何服务器
+- 原生 SwiftUI + WKWebView，iOS 17 起
+- 源码来自 crabrowser/cra，许可证见 [LICENSE](LICENSE)
 - 未上架 App Store，需要自己签名安装
 
 ## 安装
 
 **下载页**：<https://muxin520i.github.io/Toolbox/> —— 最新版本号、更新内容、下载按钮和安装步骤都在这一页，手机也能直接打开。
 
-也可以去 [Releases](https://github.com/muxin520i/Toolbox/releases/latest) 直接取 `VideoLinker-unsigned.ipa`，不用等 Actions 构建。
+也可以去 [Releases](https://github.com/muxin520i/Toolbox/releases/latest) 直接取 `VideoLinker-unsigned.ipa`（装好后桌面显示「工具箱」）。
 
-准备一台 Windows 或 Mac、一根数据线、一个 Apple ID，加上 `VideoLinker-unsigned.ipa`（安装包文件名沿用了旧名，装好后桌面显示「工具箱」）。
-
-用 Sideloadly 签名装进手机，全程免费。免费账号签的包 **7 天有效**，到期重签一次即可，数据不会丢。
+准备一台 Windows 或 Mac、一根数据线、一个 Apple ID，用 Sideloadly 签名装进手机，全程免费。免费账号签的包 **7 天有效**，到期重签一次即可，数据不会丢。
 
 完整步骤（含信任证书、开发者模式、常见报错）见 **[安装教程.md](安装教程.md)**。
 
@@ -22,44 +20,32 @@
 
 | 方式 | 需要 | 说明 |
 | --- | --- | --- |
-| Xcode | 一台 Mac | 打开 `VideoLinker.xcodeproj`，选自己的手机按 ⌘R |
+| Xcode | 一台 Mac | 打开 `iOS/Cra.xcodeproj`，选自己的手机按 ⌘R |
 | GitHub Actions | 一个 GitHub 仓库 | 推代码自动编译，在 Artifacts 里取 ipa |
 
 ## 功能
 
-### 浏览器
+- **空格（Spaces）**：把标签页按主题分组，侧栏切换；侧栏可通过 iCloud 与 Mac 版同步（需 iCloud 权限）
+- **固定标签页**：钉在侧栏顶部，记住是从哪个页面打开的，可以随时跳回
+- **搜索即浏览**：地址栏输入即搜，顶部搜索面板出建议和整页结果
+- **Browse for Me / 页面摘要**：本机 Apple Intelligence 模型生成页面概览（需要 iOS 26+，不支持时自动隐藏）
+- **语音搜索**：按住说话转文字搜索（系统语音识别，本机处理）
+- **内容拦截**：内置广告 / 追踪器过滤规则
+- **阅读模式、页面翻译**：正文提取、翻译整页
+- **无痕浏览**：隐私标签、切后台自动遮盖
+- **下载管理器**：查看和打开下载的文件
+- **手势与快捷键**：左右滑切换标签、长按菜单、外接键盘快捷键
+- **主屏小组件**（搜索 Widget）、**分享扩展**（在其他 App 里把链接存进标签 / 收藏）
+- **多套 App 图标**、浅色 / 深色主题跟随系统
 
-- 地址栏输入网址或搜索词，支持百度 / 必应 / 谷歌 / DuckDuckGo / 自定义搜索引擎
-- 多标签页，标签切换器显示每个页面的标题和地址；支持后退、前进、刷新、主页
-- 主页可设常用网站宫格，快捷方式可自定义名称、网址和图标颜色
-- 网页版本切换：移动版 / 桌面版 / 自定义 UA
-- 无图模式、广告拦截、清爽模式、阅读模式、页面内查找、自动滚动收集
-- 油猴脚本：从 GreasyFork 搜索安装，也支持直接粘贴脚本地址安装；支持 GM_* API、脚本菜单、检查更新
-- 书签、浏览历史，可搜索、删除、清空
+## 代码结构
 
-### 嗅探
-
-- 自动识别页面里的 `<video>`、`<source>`、`fetch`、`XHR` 以及混淆脚本中出现的媒体地址
-- 结果按 HLS / MP4 / 其他分类，支持排序与同片多清晰度合并
-- 点一下或左滑即可复制链接；多选后批量复制
-- 每行显示域名、时长、分辨率、体积（探测得到就显示）
-- 图片 / 图集：抓取页面图片，九宫格预览，可多选保存到相册或复制链接
-- 页面请求面板：查看页面实际发出的请求，方便排查抓不到地址的情况
-
-### 设置（浏览器菜单内）
-
-- 搜索引擎、主页、网页版本（UA）
-- 油猴脚本管理
-- 重置悬浮球位置、清除浏览历史、清除缓存与 Cookie
-- 版本与作者信息
-
-## 数据存在哪
-
-App 用 GRDB 把数据统一存在一个 SQLite 库里：`Application Support/VideoLinker/videolinker.sqlite`。
-
-- 表：`script` / `scriptValue`（用户脚本与 GM 存储值）、`webVisit`（网页历史）、`bookmark`（书签）、`shortcut`（主页快捷方式）
-- 首次升级会把旧版 UserDefaults 里的 JSON 搬进库，搬之前先备份成 `legacy-backup-<时间>.json`
-- 设置项（UA、搜索引擎、无图模式等）仍存在 UserDefaults
+```
+iOS/                 iPhone App（Cra.xcodeproj、Cra、CraShare、CraWidgets）
+Packages/CraCore/    无 UI 的共享逻辑包（模型、导入、布局等）
+resources/           本地化文案、过滤规则、字体、图标
+scripts/             本地化生成脚本（构建时用）
+```
 
 ## 版本记录
 
@@ -69,40 +55,28 @@ App 用 GRDB 把数据统一存在一个 SQLite 库里：`Application Support/Vi
 
 **发版流程**：构建通过后给这一版打一个 `v<版本号>` 的 Release，把 `VideoLinker-unsigned.ipa` 和 `VideoLinker-source.zip` 一起挂上去，再把 `README.md` 与 `/workspace` 下的两个产物同步更新。下载页 <https://muxin520i.github.io/Toolbox/> 会自动读取最新 Release，不需要改 `docs/index.html`。
 
+### v2.0.28 移植开源浏览器 crabrowser/cra
+
+- 用 GitHub 上 1.8k+ stars 的 MIT 开源 iOS 浏览器 **crabrowser/cra** 的 iPhone 源码整体替换原来的自带浏览器
+- 包名 `com.example.VideoLinker`（分享扩展 / 小组件为 `.share` / `.widgets`），桌面显示名「工具箱」，版本 2.0.28（build 31）
+- 移除 iCloud、App 组、默认浏览器等需要开发者证书能力的 entitlements，去掉 DEVELOPMENT_TEAM，自签安装不受限制（iCloud 同步 / 分享扩展的 App Group 收件箱会不可用，其余功能正常）
+- 构建改为 `macos-26` runner、`iOS/Cra.xcodeproj` 的 `Cra` scheme，仅依赖本地 `Packages/CraCore`
+- 修正两处新版编译器报错（`Boost.compose` 类型检查超时、`FolderShareLink.picked` 局部变量遮蔽）
+
 ### v2.0.27 只保留浏览器
 
 - 删掉播放、列表、签到、设置四个标签以及 WebDAV、SMB、DLNA、局域网互传、备忘录、本地视频、图片工具、归档、同步、换机备份、站点数据等全部非浏览器功能
 - 播放器、下载管理、分享扩展一并移除；嗅探结果面板只保留查看地址和复制链接（图片仍可预览与存相册）
 - 首页直接进入浏览器，不再有底部标签栏
-- 项目精简到 21 个源码文件，构建只依赖 GRDB 一个 Swift 包
 
 ### v2.0.26 修「勾选网站数据后生成备份包闪退」
 
-- **不再把整个 WebKit 目录读进内存**：旧做法是把所有文件 `append` 进一个上限 512MB 的 `Data`，遇到 IndexedDB 里几百 MB 的 blob 会瞬间占满内存，系统直接杀进程 —— 表现就是点一下闪退，还没法留下崩溃日志。现在改成逐文件读取、压缩、写临时归档文件，内存峰值只跟单个文件有关
-- **两级封顶**：网站数据总量 64MB、单个文件 12MB；登录态靠的是 Cookie 和体积很小的 LocalStorage，大缓存跳过不影响登录
-- **Cookie 读回主线程**：`WKWebsiteDataStore` 属于 WebKit 的 UI 侧对象，在后台线程访问可能直接崩；同时加了 4 秒兜底，回调不来也不会一直转圈
-- **空间不够先说话**：写包前检查可用空间，不足时提示「存储空间不够」，而不是写到一半失败
-- 收集过程分三段写进异常记录，真出问题能看到卡在哪一步
+- 网站数据改为逐文件读取、压缩、写临时归档文件，总量 64MB、单文件 12MB 封顶，Cookie 读回主线程加超时兜底
 
 ### v2.0.25 备份包在「文件」App 里能直接看到
 
-- **不再写临时目录**：包改写到 `Documents/工具箱备份/`，对应「文件 → 我的 iPhone → 工具箱 → 工具箱备份」；临时目录是 App 私有的，系统不展示，也容易被清理
-- **文件名带时分**：`工具箱备份-20261116-1005.vlbak`，同一天多次导出不会互相覆盖
-- **生成后写清位置**：按钮下方直接显示文件名、体积、「含 N 个网站数据」和文件 App 路径
-- **自动留最近 5 份**：更早的备份自动清理；备份包本身不进 iCloud 备份
-- **失败会明说**：生成出错时同时用红字和浮层提示，并把原因记进异常记录
+- 备份包改写到 `Documents/工具箱备份/`，文件名带日期时分，自动保留最近 5 份
 
 ### v2.0.24 修「点换机备份就闪退」
 
-- **不再用系统开关**：两个 `Toggle` 换成自绘胶囊开关，绕开 `SwitchToggleStyle` 的布局路径
-- **不再问 WebKit 要站点数**：改为直接数 `Library/WebKit/WebsiteData` 下的站点目录，页面打开时不再拉起 WebKit 网络进程
-- **崩溃能自证**：挂上 `NSSetUncaughtExceptionHandler` 与信号处理，记录最后动作与调用栈；入口在「设置 → 数据 → 上次异常记录」，复制即可发回
-- 备份页首帧、写入时机不变，功能与 v2.0.23 一致
-
-### v2.0.23 换机备份带上网站数据，密码改成可选
-
-- **网站数据一起打包**：Cookie 从 `WKHTTPCookieStore` 逐条读出来，LocalStorage / IndexedDB / Service Worker 从 `Library/WebKit` 按相对路径收进归档，缓存类目录（`NetworkCache` / `CacheStorage` / `Cache.db`）跳过，38 个站点通常也就几 MB
-- **导入双保险**：先把整个 WebKit 目录换掉，启动后再用 `httpCookieStore.setCookie` 把 Cookie 逐条写回 —— 就算系统目录结构变了，登录状态也还在
-- **密码可以不要**：包格式升到 v2，第 9 字节标记是否加密；不设密码直接生成，设了密码仍是 AES-GCM
-- **换机搬家 → 换机备份**：标题、按钮、文件名统一改叫备份（`工具箱备份-日期.vlbak`），旧的 `.vlmove` 包照样能导入
-- **导入前先看头**：选完文件读 9 个字节就知道要不要密码，不加密的包不再多弹一道密码框
+- 去掉系统 Toggle 与 WebKit 站点查询，改用磁盘统计；新增崩溃记录
