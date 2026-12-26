@@ -1,0 +1,307 @@
+import Foundation
+
+/// The Mac's sidebar as the iPhone shows it: Arc Search's Spaces view lists each Space's pinned
+/// tabs and folders, then its Today tabs, one Space per page. Read from the `sidebar.json` the
+/// Mac app syncs (`SettingsSync`); the phone opens things from it and does not write it.
+public enum MobileSpaces {
+    /// What VoiceOver says a folder or Display Options is. Not the translation of Open the button, so it has a key of
+    /// its own.
+    public static func openState(_ open: Bool) -> String {
+        open ? L10n.lookup(L10n.key("Open state"), english: "Open") : L10n.tr("Closed")
+    }
+
+    public struct Row: Equatable, Identifiable {
+        public enum Kind: Equatable {
+            case tab(url: String)
+            /// A folder, open (its rows follow, one deeper) or shut.
+            case folder(open: Bool)
+            /// The line between the pinned part and Today.
+            case todayHeader
+            /// "New Tab", after the pinned part: a search whose page is pinned to the Space (Reddit, u/VonkOne
+            /// 14 Dec 2026, not in Arc Search).
+            case newTab
+        }
+
+        public var id: UUID
+        public var kind: Kind
+        public var title: String
+        /// How deep inside folders the row sits.
+        public var depth: Int
+        /// A folder's icon and glyph colour, as the Mac draws them (#1446).
+        public var folder: FolderLook? = nil
+    }
+
+    public struct SpaceView: Equatable, Identifiable {
+        public var id: UUID
+        public var title: String
+        /// The Space's emoji, or empty when it uses a symbol.
+        public var emoji: String
+        public var symbol: String?
+        /// A picture the user gave as the Space's icon (PNG), shown instead of `emoji` and `symbol`.
+        public var iconImage: Data? = nil
+        /// Drawn as a template in the sheet's ink, as the Mac draws a tinted picture (`Space.iconImageTinted`).
+        public var iconImageTinted = false
+        /// The theme's colours as "#RRGGBB".
+        public var colors: [String]
+        public var rows: [Row]
+        /// The Space's theme, which the light sheet draws as the Mac's sidebar shows it (#1446).
+        public var theme: SpaceTheme
+    }
+
+    static func tabTitle(item: SidebarItem, tab: TabData) -> String {
+        item.title ?? (tab.savedTitle.isEmpty ? (URL(string: tab.url)?.host ?? tab.url) : tab.savedTitle)
+    }
+
+    /// Every tab the Spaces view can show, inside folders and splits too: each Space's pinned
+    /// tabs, then its Today tabs. Favorites and blank-window spaces are left out, as in `spaces`.
+    static func tabs(in document: SidebarDocument) -> [(SidebarItem, TabData)] {
+        tabsWithPlace(in: document).map { ($0.item, $0.tab) }
+    }
+
+    static func tabsWithPlace(in document: SidebarDocument) -> [(item: SidebarItem, tab: TabData, space: String, pinned: Bool)] {
+        let items = Dictionary(document.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // The file comes from another device: a folder inside itself must not loop.
+        func tabs(under parent: UUID, depth: Int) -> [(SidebarItem, TabData)] {
+            guard depth < 32, let container = items[parent] else { return [] }
+            return container.children.flatMap { id -> [(SidebarItem, TabData)] in
+                guard let item = items[id] else { return [] }
+                if case .tab(let tab) = item.data { return [(item, tab)] }
+                return tabs(under: id, depth: depth + 1)
+            }
+        }
+        return document.spaces.filter { $0.standaloneWindowID == nil }.flatMap { space in
+            tabs(under: space.pinnedContainerID, depth: 0).map { ($0.0, $0.1, space.title, true) }
+                + tabs(under: space.todayContainerID, depth: 0).map { ($0.0, $0.1, space.title, false) }
+        }
+    }
+
+    /// Every Space in the Mac's order, with its pinned tabs and folders, then its Today tabs, as
+    /// Arc Search lists them: favorites left out, folders shut unless listed in `openFolders`
+    /// (the sidebar keeps no open state; Arc Search opens one on a tap). Blank-window spaces are
+    /// left out. Each folder carries its icon as the Mac draws it, by the Mac's "More folder icons" (#1446).
+    /// `newTab`: a New Tab row after each Space's pinned rows, before Today.
+    public static func spaces(in document: SidebarDocument, openFolders: Set<UUID> = [], moreFolderIcons: Bool = true,
+                              newTab: Bool = false) -> [SpaceView] {
+        let items = Dictionary(document.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(document.spaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ordered = document.spaceOrder.compactMap { byID[$0] } + document.spaces.filter { !document.spaceOrder.contains($0.id) }
+
+        func rows(under parent: UUID, depth: Int) -> [Row] {
+            guard let container = items[parent] else { return [] }
+            return container.children.flatMap { id -> [Row] in
+                guard let item = items[id] else { return [] }
+                switch item.data {
+                case .tab(let tab):
+                    let title = tabTitle(item: item, tab: tab)
+                    return [Row(id: id, kind: .tab(url: tab.url), title: title, depth: depth)]
+                case .folder:
+                    let open = openFolders.contains(id)
+                    let folder = Row(id: id, kind: .folder(open: open), title: item.title ?? L10n.tr("Folder"), depth: depth,
+                                     folder: folderLook(item, moreFolderIcons: moreFolderIcons))
+                    return [folder] + (open ? rows(under: id, depth: depth + 1) : [])
+                case .split, .container:
+                    // A split's tabs are its children: listed one by one.
+                    return rows(under: id, depth: depth)
+                }
+            }
+        }
+
+        return ordered.filter { $0.standaloneWindowID == nil }.map { space in
+            let pinned = rows(under: space.pinnedContainerID, depth: 0)
+            let today = rows(under: space.todayContainerID, depth: 0)
+            let header = today.isEmpty ? [] : [Row(id: space.todayContainerID, kind: .todayHeader, title: L10n.tr("Today"), depth: 0)]
+            let newTabRow = newTab ? [Row(id: space.pinnedContainerID, kind: .newTab, title: L10n.tr("New Tab"), depth: 0)] : []
+            return SpaceView(id: space.id, title: space.title, emoji: space.emoji, symbol: space.symbol,
+                             iconImage: space.iconImage, iconImageTinted: space.iconImageTinted == true,
+                             colors: space.theme.colors, rows: pinned + newTabRow + header + today, theme: space.theme)
+        }
+    }
+
+    /// Reads a synced `sidebar.json`, with the Mac's dates as it writes them (ISO 8601 text,
+    /// `JSONStore` and `SettingsSyncService`). The Mac that wrote it can be newer than the phone
+    /// (#465): an item or Space this build can't read is left out, never the whole file. A folder
+    /// or split with a value it doesn't know (a symbol, a layout) stays, with its tabs.
+    public static func document(from data: Data) -> SidebarDocument? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode(SyncedDocument.self, from: data))?.document
+    }
+
+    /// `SidebarDocument` read one item and one Space at a time. Phone only: the Mac keeps reading
+    /// its own file strictly, so it never saves a sidebar with parts dropped.
+    private struct SyncedDocument: Decodable {
+        var document: SidebarDocument
+
+        private enum Keys: String, CodingKey { case version, spaceOrder, spaces, favoritesContainerID, items, profiles, profileFavorites }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            let spaces = try c.decode([Skippable<Space>].self, forKey: .spaces).compactMap(\.value)
+            let items = try c.decode([SyncedItem].self, forKey: .items).compactMap(\.item)
+            document = SidebarDocument(
+                version: (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1,
+                spaceOrder: (try? c.decodeIfPresent([Skippable<UUID>].self, forKey: .spaceOrder))?.compactMap(\.value) ?? spaces.map(\.id),
+                spaces: spaces,
+                favoritesContainerID: (try? c.decodeIfPresent(UUID.self, forKey: .favoritesContainerID)) ?? nil,
+                items: items,
+                profiles: (try? c.decodeIfPresent([Skippable<BrowserProfile>].self, forKey: .profiles))?.compactMap(\.value),
+                profileFavorites: (try? c.decodeIfPresent([Skippable<ProfileFavorites>].self, forKey: .profileFavorites))?.compactMap(\.value))
+        }
+    }
+
+    private struct Skippable<Value: Decodable>: Decodable {
+        var value: Value?
+        init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
+    }
+
+    /// One sidebar item: whole when it reads, else a folder or split of a newer Cra with only
+    /// what the phone shows (id, title, children). Any other kind it doesn't know is skipped.
+    private struct SyncedItem: Decodable {
+        var item: SidebarItem?
+
+        private enum Keys: String, CodingKey { case id, parentID, title, children, isUnread, createdAt, data }
+        private enum Kinds: String, CodingKey { case folder, split }
+
+        init(from decoder: Decoder) throws {
+            if let whole = try? SidebarItem(from: decoder) {
+                item = whole
+                return
+            }
+            guard let c = try? decoder.container(keyedBy: Keys.self), let id = try? c.decode(UUID.self, forKey: .id),
+                  let kinds = try? c.nestedContainer(keyedBy: Kinds.self, forKey: .data), kinds.allKeys.count == 1 else { return }
+            let data: ItemData = kinds.contains(.folder) ? .folder : .split(SplitData())
+            item = SidebarItem(id: id,
+                               parentID: (try? c.decodeIfPresent(UUID.self, forKey: .parentID)) ?? nil,
+                               title: (try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil,
+                               children: (try? c.decodeIfPresent([Skippable<UUID>].self, forKey: .children))?.compactMap(\.value) ?? [],
+                               isUnread: (try? c.decodeIfPresent(Bool.self, forKey: .isUnread)) ?? false,
+                               createdAt: (try? c.decodeIfPresent(Date.self, forKey: .createdAt)) ?? Date(timeIntervalSince1970: 0),
+                               data: data)
+        }
+    }
+}
+
+/// "Favorite in App": the sites the phone keeps under the empty search field. `favorites.json`.
+public struct MobileFavorites: Codable, Equatable {
+    public struct Site: Codable, Equatable, Identifiable {
+        public var url: String
+        public var title: String
+        public var id: String { url }
+
+        public init(url: String, title: String) {
+            self.url = url
+            self.title = title
+        }
+    }
+
+    public var sites: [Site] = []
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sites = try c.decodeIfPresent([Site].self, forKey: .sites) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey { case sites }
+
+    /// A page counts as the favorite of its address without tracking parameters or fragment, and a web page whatever
+    /// its scheme, "www.", host case, trailing slash or default port (80 or 443); another port is another page.
+    /// It matches the page the drawer switches to an open tab for
+    /// (`MobileSuggestions.pageKey`). Keyed on its spelling, one site was pinned again for each (#1212).
+    static func key(_ url: String) -> String {
+        var clean = CleanURL.withoutTrackers(url)
+        if let hash = clean.firstIndex(of: "#") { clean = String(clean[..<hash]) }
+        if let url = URL(string: clean), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" {
+            return MobileSuggestions.pageKey(clean)
+        }
+        return clean.hasSuffix("/") ? String(clean.dropLast()) : clean
+    }
+
+    public func contains(_ url: String) -> Bool {
+        sites.contains { Self.key($0.url) == Self.key(url) }
+    }
+
+    /// Adds the page, or removes it when it is already a favorite. Returns whether it is one now.
+    @discardableResult
+    public mutating func toggle(url: String, title: String) -> Bool {
+        if contains(url) {
+            sites.removeAll { Self.key($0.url) == Self.key(url) }
+            return false
+        }
+        sites.append(Site(url: url, title: title.isEmpty ? (URL(string: url)?.host ?? url) : title))
+        return true
+    }
+
+    public mutating func move(from source: Int, to destination: Int) {
+        guard sites.indices.contains(source), (0..<sites.count).contains(destination) else { return }
+        sites.insert(sites.remove(at: source), at: destination)
+    }
+
+    /// What shows under the empty search field: every favorite, in its order, the list scrolling past the
+    /// four in view.
+    public func shown() -> [Site] { sites }
+}
+
+extension MobileSpaces {
+    /// The Spaces sheet in dark mode, every colour "#RRGGBB".
+    public struct DarkSheetStyle: Equatable {
+        /// The sheet, top to bottom.
+        public var top: String
+        public var bottom: String
+        /// The Space icons' bar along the bottom.
+        public var bar: String
+        /// The Space's name, and the rows' text.
+        public var title: String
+        public var text: String
+        /// The close button's disc.
+        public var closeDisc: String
+        /// A folder's front, its back (with the tab), and the edge round both.
+        public var folderFront: String
+        public var folderBack: String
+        public var folderEdge: String
+        /// White text over the sheet (a dark theme, or one too dark for its ink), else the theme's ink.
+        public var lightText: Bool
+        /// The close button's cross.
+        public var closeGlyph: String
+    }
+
+    /// Hue in degrees, saturation and lightness 0...1.
+    struct HSL {
+        var h: Double, s: Double, l: Double
+
+        init(h: Double, s: Double, l: Double) { (self.h, self.s, self.l) = (h, s, l) }
+
+        init(_ c: (r: Double, g: Double, b: Double)) {
+            let high = max(c.r, c.g, c.b), low = min(c.r, c.g, c.b)
+            l = (high + low) / 2
+            let d = high - low
+            guard d > 0 else { (h, s) = (0, 0); return }
+            s = d / (1 - abs(2 * l - 1))
+            switch high {
+            case c.r: h = 60 * ((c.g - c.b) / d).truncatingRemainder(dividingBy: 6)
+            case c.g: h = 60 * ((c.b - c.r) / d + 2)
+            default: h = 60 * ((c.r - c.g) / d + 4)
+            }
+            if h < 0 { h += 360 }
+        }
+
+        var hex: String {
+            let c = (1 - abs(2 * l - 1)) * s
+            let hh = ((h.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360) / 60
+            let x = c * (1 - abs(hh.truncatingRemainder(dividingBy: 2) - 1))
+            let (r, g, b): (Double, Double, Double)
+            switch hh {
+            case ..<1: (r, g, b) = (c, x, 0)
+            case ..<2: (r, g, b) = (x, c, 0)
+            case ..<3: (r, g, b) = (0, c, x)
+            case ..<4: (r, g, b) = (0, x, c)
+            case ..<5: (r, g, b) = (x, 0, c)
+            default: (r, g, b) = (c, 0, x)
+            }
+            let m = l - c / 2
+            func byte(_ v: Double) -> Int { Int(((v + m) * 255).rounded()) }
+            return String(format: "#%02X%02X%02X", byte(r), byte(g), byte(b))
+        }
+    }
+}

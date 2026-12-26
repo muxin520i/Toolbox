@@ -1,0 +1,51 @@
+Cra blocklist: third-party notices
+==================================
+
+domains.txt is the content-blocking list behind Settings > Privacy > "Block
+third-party ads and trackers". It is the union of the two lists below, reduced
+to bare domains (hosts-file syntax, comments, localhost entries and invalid
+names removed) and with entries dropped when a parent domain is already listed,
+because Cra blocks a listed domain together with its subdomains. Fetched
+2026-10-25; both lists checked against their sources again 2026-12-25.
+
+adaway.txt and anudeep.txt contain the same source snapshots separately for the
+macOS switches. Each file drops subdomains covered by its own parent entries.
+
+filters.txt is Cra's own (MIT License, like the rest of Cra): a few rules in
+Adblock Plus syntax for ad networks that move to new domains faster than a
+domain list can follow. The iPhone blocks them under Block Ads. No third-party
+list is copied into it.
+
+1. AdAway default blocklist
+   Source:  https://github.com/AdAway/adaway.github.io/blob/master/hosts.txt
+            (file at commit 40757f166b5d1534e67400b5b93f5c822ae84319)
+   Authors: Kicelo, Dominik Schuermann and the AdAway contributors
+   License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+            https://creativecommons.org/licenses/by/3.0/
+   Changes: converted to a plain domain list and merged with list 2 as
+            described above.
+
+2. Anudeep's Blacklist (adservers.txt)
+   Source:  https://github.com/anudeepND/blacklist/blob/master/adservers.txt
+            (file at commit 5179d7e164f3ec5b7ebb368071303fadc53e59e8)
+   License: MIT License
+
+   Copyright (c) 2018 Anudeep ND <anudeep@protonmail.com>
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.

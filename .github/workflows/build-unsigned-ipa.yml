@@ -1,9 +1,9 @@
 name: Build unsigned IPA
 
 # 没有 Mac 也能出包：
-# 1. 把整个 VideoLinker 文件夹推到一个 GitHub 仓库
+# 1. 把仓库推到一个 GitHub 仓库
 # 2. 打开仓库的 Actions 页面，等这个流程跑完
-# 3. 在运行记录的 Artifacts 里下载 VideoLinker-ipa.zip，解压得到 .ipa
+# 3. 在运行记录的 Artifacts 里下载 VideoLinker-ipa.zip，解压得到 VideoLinker-unsigned.ipa
 # 产物是未签名包，需要用 Sideloadly / AltStore / TrollStore 用你自己的 Apple ID 签名后才能装。
 
 on:
@@ -13,7 +13,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
 
     steps:
@@ -25,20 +25,19 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks | grep -i iphoneos || true
 
-      # 数据库走 Swift Package Manager，先把依赖拉下来；失败时这一步就会报，节省排查时间
       - name: Cache SwiftPM
         uses: actions/cache@v4
         with:
           path: build/SourcePackages
-          key: spm-${{ hashFiles('VideoLinker.xcodeproj/project.pbxproj') }}
+          key: spm-${{ hashFiles('iOS/Cra.xcodeproj/project.pbxproj', 'Packages/CraCore/Package.swift') }}
           restore-keys: |
             spm-
 
       - name: Resolve Swift packages
         run: |
           set -o pipefail
-          xcodebuild -project VideoLinker.xcodeproj \
-            -scheme VideoLinker \
+          xcodebuild -project iOS/Cra.xcodeproj \
+            -scheme Cra \
             -derivedDataPath build \
             -resolvePackageDependencies 2>&1 | tail -40
 
@@ -46,8 +45,8 @@ jobs:
         run: |
           set -x
           xcodebuild \
-            -project VideoLinker.xcodeproj \
-            -scheme VideoLinker \
+            -project iOS/Cra.xcodeproj \
+            -scheme Cra \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
@@ -58,30 +57,15 @@ jobs:
 
       - name: Package IPA
         run: |
-          APP_PATH="build/Build/Products/Release-iphoneos/VideoLinker.app"
+          APP_PATH="build/Build/Products/Release-iphoneos/Cra.app"
           test -d "$APP_PATH"
           rm -rf Payload VideoLinker-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          # 只留 arm64：armv7/armv7s 对现在的设备没用，去掉能省一半体积
-          for FW in Payload/VideoLinker.app/Frameworks/*.framework; do
-            [ -d "$FW" ] || continue
-            NAME=$(basename "$FW" .framework)
-            BIN="$FW/$NAME"
-            [ -f "$BIN" ] || continue
-            echo "before: $(lipo -archs "$BIN" 2>/dev/null || echo unknown)"
-            case "$(lipo -archs "$BIN" 2>/dev/null || echo)" in
-              *arm64*)
-                if lipo -thin arm64 "$BIN" -output "$BIN.arm64" 2>/dev/null; then
-                  mv "$BIN.arm64" "$BIN"
-                fi
-                ;;
-            esac
-            echo "after: $(lipo -archs "$BIN" 2>/dev/null || echo unknown)"
-          done
           zip -qry VideoLinker-unsigned.ipa Payload
           rm -rf Payload
           ls -lh VideoLinker-unsigned.ipa
+          ls "$APP_PATH"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

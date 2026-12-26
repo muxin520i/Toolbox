@@ -5,8 +5,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-SCHEME="VideoLinker"
-PROJECT="VideoLinker.xcodeproj"
+PROJECT="iOS/Cra.xcodeproj"
+SCHEME="Cra"
 BUILD_DIR="build"
 OUT="VideoLinker-unsigned.ipa"
 
