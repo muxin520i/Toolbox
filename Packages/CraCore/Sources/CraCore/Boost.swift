@@ -353,11 +353,17 @@ public struct Boost: Codable, Equatable, Identifiable, Sendable {
 
     /// `outer` applied to what `inner` gives, both 3×4 affine maps.
     static func compose(_ outer: [[Double]], after inner: [[Double]]) -> [[Double]] {
-        (0..<3).map { i in
-            (0..<4).map { j in
-                (0..<3).reduce(j == 3 ? outer[i][3] : 0) { $0 + outer[i][$1] * inner[$1][j] }
+        var result = [[Double]](repeating: [Double](repeating: 0, count: 4), count: 3)
+        for i in 0..<3 {
+            for j in 0..<4 {
+                var value: Double = j == 3 ? outer[i][3] : 0
+                for k in 0..<3 {
+                    value += outer[i][k] * inner[k][j]
+                }
+                result[i][j] = value
             }
         }
+        return result
     }
 
     /// `zoomsSite`: the page's site is zoomed to the Boost's Size (BoostZooms), so the sheet leaves it out.

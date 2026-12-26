@@ -81,7 +81,7 @@ public enum FolderShareLink {
     /// that isn't a web page is left out. A picked folder (#1972) goes in as a folder of its own, as Share Folder… shares
     /// it (`children`), and counts as one item.
     public static func picked(_ items: [SidebarItem], children: (UUID) -> [SidebarItem] = { _ in [] }) -> Folder {
-        let nodes: [Node] = items.compactMap { item in
+        let pickedNodes: [Node] = items.compactMap { item in
             if item.isFolder {
                 let inner = nodes(under: item.id, children: children)
                 return inner.isEmpty ? nil : .folder(title: clip(item.title ?? "") ?? L10n.tr("Folder"), items: inner)
@@ -89,7 +89,7 @@ public enum FolderShareLink {
             guard let tab = item.tab, let url = webURL(CleanURL.withoutTrackers(tab.liveItemURL ?? tab.url)) else { return nil }
             return .link(title: clip(item.displayTitle) ?? URL(string: url)?.host ?? url, url: url)
         }
-        return Folder(title: L10n.tr("\(nodes.count) Items"), items: nodes)
+        return Folder(title: L10n.tr("\(pickedNodes.count) Items"), items: pickedNodes)
     }
 
     // MARK: The link
